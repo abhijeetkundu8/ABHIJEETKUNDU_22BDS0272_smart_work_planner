@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Work Planner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .task-card {
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .task-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl mx-auto">
+        <div class="bg-white dark:bg-gray-800 shadow-2xl rounded-2xl p-6 md:p-10">
+            <header class="text-center mb-8">
+                <h1 class="text-3xl md:text-4xl font-bold text-gray-800 dark:text-white">Smart Work Planner</h1>
+                <p class="text-gray-500 dark:text-gray-400 mt-2">Enter your goal and let AI create a step-by-step plan for you.</p>
+            </header>
+
+            <!-- Input Section -->
+            <div class="mb-8 space-y-4">
+                <div>
+                    <label for="api-key-input" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Google AI API Key</label>
+                    <input type="password" id="api-key-input" class="w-full p-3 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="Paste your API key here">
+                     <p class="text-xs text-gray-400 dark:text-gray-500 mt-1">Get your key from <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-blue-500 hover:underline">Google AI Studio</a>.</p>
+                </div>
+                <div>
+                    <label for="goal-input" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your Goal</label>
+                    <textarea id="goal-input" rows="3" class="w-full p-3 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="e.g., Launch a new marketing website in 3 weeks"></textarea>
+                </div>
+                <button id="generate-plan-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition-transform transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-blue-300 dark:focus:ring-blue-800">
+                    Generate Plan
+                </button>
+            </div>
+
+            <!-- Results Section -->
+            <div id="results-container">
+                <!-- Loader -->
+                <div id="loader" class="hidden flex-col items-center justify-center text-center">
+                    <div class="loader mb-4"></div>
+                    <p class="text-gray-500 dark:text-gray-400">Generating your plan... This might take a moment.</p>
+                </div>
+
+                <!-- Error Message -->
+                <div id="error-message" class="hidden bg-red-100 dark:bg-red-900 border border-red-400 dark:border-red-700 text-red-700 dark:text-red-200 px-4 py-3 rounded-lg" role="alert">
+                    <strong class="font-bold">Oops!</strong>
+                    <span class="block sm:inline" id="error-text">Something went wrong. Please try again.</span>
+                </div>
+
+                <!-- Plan Output -->
+                <div id="plan-output" class="hidden">
+                    <h2 id="project-name" class="text-2xl font-bold mb-6 text-center"></h2>
+                    <div id="task-list" class="space-y-4">
+                        <!-- Task cards will be inserted here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+        <footer class="text-center mt-6 text-xs text-gray-400 dark:text-gray-500">
+            <p>Powered by Google Gemini</p>
+        </footer>
+    </div>
+
+    <script>
+        const goalInput = document.getElementById('goal-input');
+        const apiKeyInput = document.getElementById('api-key-input');
+        const generatePlanBtn = document.getElementById('generate-plan-btn');
+        const loader = document.getElementById('loader');
+        const errorMessage = document.getElementById('error-message');
+        const errorText = document.getElementById('error-text');
+        const planOutput = document.getElementById('plan-output');
+        const projectNameEl = document.getElementById('project-name');
+        const taskListEl = document.getElementById('task-list');
+
+        generatePlanBtn.addEventListener('click', handleGeneratePlan);
+        
+        // The JSON schema for the expected response from the Gemini API
+        const responseSchema = {
+            type: "OBJECT",
+            properties: {
+                projectName: { type: "STRING" },
+                tasks: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            id: { type: "INTEGER" },
+                            taskName: { type: "STRING" },
+                            description: { type: "STRING" },
+                            dependencies: {
+                                type: "ARRAY",
+                                items: { type: "INTEGER" }
+                            },
+                            durationDays: { type: "NUMBER" }
+                        },
+                        required: ["id", "taskName", "description", "dependencies", "durationDays"]
+                    }
+                }
+            },
+            required: ["projectName", "tasks"]
+        };
+
+
+        async function handleGeneratePlan() {
+            const goal = goalInput.value.trim();
+            const userApiKey = apiKeyInput.value.trim();
+
+            if (!userApiKey) {
+                showError("Please enter your Google AI API Key.");
+                return;
+            }
+
+            if (!goal) {
+                showError("Please enter a goal.");
+                return;
+            }
+
+            // Reset UI
+            hideError();
+            planOutput.classList.add('hidden');
+            loader.classList.remove('hidden');
+            loader.classList.add('flex');
+            
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${userApiKey}`;
+            
+            try {
+                // Construct the payload for the Gemini API
+                const payload = {
+                    contents: [{
+                        parts: [{
+                            text: `Analyze the following goal and break it down into a detailed project plan. The goal is: "${goal}"`
+                        }]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: responseSchema,
+                    },
+                };
+
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) {
+                     const errorBody = await response.json();
+                     console.error("API Error Response:", errorBody);
+                     const detailMessage = errorBody?.error?.message || `API request failed with status ${response.status}`;
+                     throw new Error(detailMessage);
+                }
+
+                const result = await response.json();
+                
+                const candidate = result.candidates?.[0];
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    const planJsonText = candidate.content.parts[0].text;
+                    const plan = JSON.parse(planJsonText);
+                    displayPlan(plan);
+                } else {
+                    console.error("Unexpected API response structure:", result);
+                    if(result?.promptFeedback?.blockReason){
+                         throw new Error(`Request was blocked: ${result.promptFeedback.blockReason}. Please check your input.`);
+                    }
+                    throw new Error("Failed to parse plan from API response.");
+                }
+
+            } catch (err) {
+                console.error("Error generating plan:", err);
+                showError(err.message || "An unexpected error occurred.");
+            } finally {
+                loader.classList.add('hidden');
+                loader.classList.remove('flex');
+            }
+        }
+
+        function displayPlan(plan) {
+            projectNameEl.textContent = plan.projectName;
+            taskListEl.innerHTML = ''; // Clear previous results
+
+            if (!plan.tasks || plan.tasks.length === 0) {
+                 taskListEl.innerHTML = '<p class="text-center text-gray-500 dark:text-gray-400">No tasks were generated for this plan.</p>';
+            } else {
+                plan.tasks.forEach(task => {
+                    const taskCard = document.createElement('div');
+                    taskCard.className = 'task-card bg-gray-50 dark:bg-gray-700 p-4 rounded-lg border border-gray-200 dark:border-gray-600';
+                    
+                    const dependenciesText = task.dependencies.length > 0
+                        ? `Depends on: ${task.dependencies.map(depId => {
+                              const depTask = plan.tasks.find(t => t.id === depId);
+                              return depTask ? `T${depTask.id}` : `Unknown Task ${depId}`;
+                          }).join(', ')}`
+                        : 'No dependencies';
+
+                    taskCard.innerHTML = `
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <h3 class="font-bold text-lg text-blue-600 dark:text-blue-400">Task ${task.id}: ${task.taskName}</h3>
+                                <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">${task.description}</p>
+                            </div>
+                            <div class="text-right ml-4 flex-shrink-0">
+                                <p class="font-semibold text-gray-800 dark:text-white">${task.durationDays} day${task.durationDays !== 1 ? 's' : ''}</p>
+                                <p class="text-xs text-gray-400 dark:text-gray-500 mt-1">${dependenciesText}</p>
+                            </div>
+                        </div>
+                    `;
+                    taskListEl.appendChild(taskCard);
+                });
+            }
+
+            planOutput.classList.remove('hidden');
+        }
+
+        function showError(message) {
+            errorText.textContent = message;
+            errorMessage.classList.remove('hidden');
+        }
+
+        function hideError() {
+            errorMessage.classList.add('hidden');
+        }
+        
+        // --- API Fetch with Exponential Backoff ---
+        async function fetchWithRetry(url, options, maxRetries = 3, initialDelay = 1000) {
+            let attempt = 0;
+            let delay = initialDelay;
+            while (attempt < maxRetries) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status === 429 || response.status >= 500) {
+                        // Throttled or server error, so retry
+                         throw new Error(`Retryable status code: ${response.status}`);
+                    }
+                    return response;
+                } catch (error) {
+                    attempt++;
+                    if (attempt >= maxRetries) {
+                        throw error;
+                    }
+                    console.warn(`Attempt ${attempt} failed. Retrying in ${delay}ms...`);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2; // Exponential backoff
+                }
+            }
+        }
+    </script>
+</body>
+</html>
